@@ -1,0 +1,26 @@
+{
+  "name": "talent-discovery-2",
+  "version": "1.0.0",
+  "description": "GitHub user search CLI tool",
+  "license": "ISC",
+  "author": "",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "npx dotenv-cli -- tsc --noEmit",
+    "search": "npx dotenv-cli -- tsx src/index.ts search",
+    "test": "npx dotenv-cli -e .env.test -- vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "yargs": "^17.7.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/yargs": "^17.0.32",
+    "dotenv-cli": "^7.4.2",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0"
+  }
+}
