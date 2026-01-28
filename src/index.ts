@@ -38,6 +38,12 @@ const argv = yargs(hideBin(process.argv))
     async (args) => {
       const token = process.env.GITHUB_TOKEN;
 
+      console.log('\n🔍 Search Parameters:');
+      console.log(`   Keyword:  ${args.keyword}`);
+      console.log(`   Location: ${args.location ?? 'Any'}`);
+      console.log(`   Limit:    ${args.limit}`);
+      console.log(`   Format:   ${args.format}\n`);
+
       if (!token) {
         console.error('Error: GITHUB_TOKEN environment variable is required.');
         console.error('Create a token at https://github.com/settings/tokens');
