@@ -6,7 +6,9 @@ import type {
   RepoSearchResponse,
   MatchingRepository,
   UserDetailsResponse,
+  ParsedSearchExpression,
 } from './types.js';
+import { parseSearchExpression, toGitHubQuery } from './parser.js';
 
 const GITHUB_GRAPHQL_API = 'https://api.github.com/graphql';
 
@@ -78,11 +80,14 @@ function buildFetchUsersQuery(logins: string[]): string {
   return `query FetchUsers { ${userFragments} }`;
 }
 
-export function buildSearchQuery(options: SearchOptions): string {
+export function buildSearchQuery(options: SearchOptions, expression?: ParsedSearchExpression): string {
   const parts: string[] = [];
 
+  // Convert expression to GitHub query syntax, or use keyword directly
+  const searchTerm = expression ? toGitHubQuery(expression.ast) : options.keyword;
+
   // Add search qualifiers to find keyword in bio OR name OR readme (comma = OR in GitHub search)
-  parts.push(`${options.keyword} in:bio,name,readme`);
+  parts.push(`${searchTerm} in:bio,name,readme`);
 
   if (options.location) {
     parts.push(`location:"${options.location}"`);
@@ -91,10 +96,11 @@ export function buildSearchQuery(options: SearchOptions): string {
   return parts.join(' ');
 }
 
-export function buildRepoSearchQuery(keyword: string, userLogins: string[]): string {
+export function buildRepoSearchQuery(keyword: string, userLogins: string[], expression?: ParsedSearchExpression): string {
   // Search repos with keyword in name, description, or readme owned by these users
   const userFilter = userLogins.map((login) => `user:${login}`).join(' ');
-  return `${keyword} in:name,description,readme ${userFilter}`;
+  const searchTerm = expression ? toGitHubQuery(expression.ast) : keyword;
+  return `${searchTerm} in:name,description,readme ${userFilter}`;
 }
 
 async function graphqlRequest<T>(query: string, variables: Record<string, unknown>, token: string): Promise<T> {
@@ -117,9 +123,10 @@ async function graphqlRequest<T>(query: string, variables: Record<string, unknow
 
 export async function searchGitHubUsers(
   options: SearchOptions,
-  token: string
+  token: string,
+  expression?: ParsedSearchExpression
 ): Promise<GitHubUser[]> {
-  const query = buildSearchQuery(options);
+  const query = buildSearchQuery(options, expression);
 
   const result = await graphqlRequest<GitHubGraphQLResponse>(
     SEARCH_USERS_QUERY,
@@ -154,7 +161,8 @@ export async function searchGitHubUsers(
 export async function searchUserRepositories(
   keyword: string,
   userLogins: string[],
-  token: string
+  token: string,
+  expression?: ParsedSearchExpression
 ): Promise<Map<string, MatchingRepository[]>> {
   const reposByUser = new Map<string, MatchingRepository[]>();
 
@@ -172,7 +180,7 @@ export async function searchUserRepositories(
   const batchSize = 10;
   for (let i = 0; i < userLogins.length; i += batchSize) {
     const batch = userLogins.slice(i, i + batchSize);
-    const query = buildRepoSearchQuery(keyword, batch);
+    const query = buildRepoSearchQuery(keyword, batch, expression);
 
     try {
       const result = await graphqlRequest<RepoSearchResponse>(
@@ -204,16 +212,18 @@ export async function searchUserRepositories(
   return reposByUser;
 }
 
-export function buildGlobalRepoSearchQuery(keyword: string): string {
-  return `${keyword} in:name,description,readme`;
+export function buildGlobalRepoSearchQuery(keyword: string, expression?: ParsedSearchExpression): string {
+  const searchTerm = expression ? toGitHubQuery(expression.ast) : keyword;
+  return `${searchTerm} in:name,description,readme`;
 }
 
 export async function searchRepositoriesByKeyword(
   keyword: string,
   limit: number,
-  token: string
+  token: string,
+  expression?: ParsedSearchExpression
 ): Promise<{ repos: MatchingRepository[]; ownerLogins: string[] }> {
-  const query = buildGlobalRepoSearchQuery(keyword);
+  const query = buildGlobalRepoSearchQuery(keyword, expression);
 
   const result = await graphqlRequest<RepoSearchResponse>(
     SEARCH_REPOS_QUERY,
@@ -287,47 +297,89 @@ export async function fetchUsersByLogins(
   return users;
 }
 
-export function calculateRelevanceScore(user: GitHubUser, keyword: string): number {
-  const keywordLower = keyword.toLowerCase();
+export function calculateRelevanceScore(
+  user: GitHubUser,
+  keyword: string,
+  expression?: ParsedSearchExpression
+): number {
   let score = 0;
 
-  // Bio has high weight (3 points per occurrence)
-  if (user.bio) {
-    const bioLower = user.bio.toLowerCase();
-    const bioMatches = countOccurrences(bioLower, keywordLower);
-    score += bioMatches * 3;
-  }
+  // Get keywords to score - either from expression or single keyword
+  const positiveKeywords = expression?.keywords || [keyword];
+  const negatedKeywords = expression?.negatedKeywords || [];
 
-  // Name has medium weight (2 points per occurrence)
-  if (user.name) {
-    const nameLower = user.name.toLowerCase();
-    const nameMatches = countOccurrences(nameLower, keywordLower);
-    score += nameMatches * 2;
-  }
+  // Score positive keywords
+  for (const kw of positiveKeywords) {
+    const keywordLower = kw.toLowerCase();
 
-  // Login/username has low weight (1 point per occurrence)
-  const loginLower = user.login.toLowerCase();
-  const loginMatches = countOccurrences(loginLower, keywordLower);
-  score += loginMatches;
+    // Bio has high weight (3 points per occurrence)
+    if (user.bio) {
+      const bioLower = user.bio.toLowerCase();
+      const bioMatches = countOccurrences(bioLower, keywordLower);
+      score += bioMatches * 3;
+    }
 
-  // Matching repositories (2 points per repo, plus 1 per keyword match in name/description)
-  if (user.matchingRepos && user.matchingRepos.length > 0) {
-    for (const repo of user.matchingRepos) {
-      score += 2; // Base score for having a matching repo
+    // Name has medium weight (2 points per occurrence)
+    if (user.name) {
+      const nameLower = user.name.toLowerCase();
+      const nameMatches = countOccurrences(nameLower, keywordLower);
+      score += nameMatches * 2;
+    }
 
-      // Extra points for keyword in repo name
-      const repoNameMatches = countOccurrences(repo.name.toLowerCase(), keywordLower);
-      score += repoNameMatches * 2;
+    // Login/username has low weight (1 point per occurrence)
+    const loginLower = user.login.toLowerCase();
+    const loginMatches = countOccurrences(loginLower, keywordLower);
+    score += loginMatches;
 
-      // Extra points for keyword in repo description
-      if (repo.description) {
-        const descMatches = countOccurrences(repo.description.toLowerCase(), keywordLower);
-        score += descMatches;
+    // Matching repositories (2 points per repo, plus extra for keyword matches)
+    if (user.matchingRepos && user.matchingRepos.length > 0) {
+      for (const repo of user.matchingRepos) {
+        score += 2; // Base score for having a matching repo
+
+        // Extra points for keyword in repo name
+        const repoNameMatches = countOccurrences(repo.name.toLowerCase(), keywordLower);
+        score += repoNameMatches * 2;
+
+        // Extra points for keyword in repo description
+        if (repo.description) {
+          const descMatches = countOccurrences(repo.description.toLowerCase(), keywordLower);
+          score += descMatches;
+        }
       }
     }
   }
 
-  return score;
+  // Penalize negated keyword matches (reduce score for NOT terms found)
+  for (const kw of negatedKeywords) {
+    const keywordLower = kw.toLowerCase();
+
+    if (user.bio) {
+      const bioMatches = countOccurrences(user.bio.toLowerCase(), keywordLower);
+      score -= bioMatches * 5; // Heavy penalty for negated terms in bio
+    }
+
+    if (user.name) {
+      const nameMatches = countOccurrences(user.name.toLowerCase(), keywordLower);
+      score -= nameMatches * 3;
+    }
+
+    const loginMatches = countOccurrences(user.login.toLowerCase(), keywordLower);
+    score -= loginMatches * 2;
+
+    if (user.matchingRepos) {
+      for (const repo of user.matchingRepos) {
+        const repoNameMatches = countOccurrences(repo.name.toLowerCase(), keywordLower);
+        score -= repoNameMatches * 3;
+
+        if (repo.description) {
+          const descMatches = countOccurrences(repo.description.toLowerCase(), keywordLower);
+          score -= descMatches * 2;
+        }
+      }
+    }
+  }
+
+  return Math.max(0, score); // Don't go below 0
 }
 
 export function countOccurrences(text: string, keyword: string): number {
@@ -344,27 +396,36 @@ export function countOccurrences(text: string, keyword: string): number {
   return count;
 }
 
-export function rankUsers(users: GitHubUser[], keyword: string): ScoredUser[] {
+export function rankUsers(
+  users: GitHubUser[],
+  keyword: string,
+  expression?: ParsedSearchExpression
+): ScoredUser[] {
   return users
     .map((user) => ({
       ...user,
-      score: calculateRelevanceScore(user, keyword),
+      score: calculateRelevanceScore(user, keyword, expression),
     }))
     .sort((a, b) => b.score - a.score);
 }
 
 export async function searchAndRankUsers(
   options: SearchOptions,
-  token: string
+  token: string,
+  expression?: ParsedSearchExpression
 ): Promise<ScoredUser[]> {
+  // Parse expression if not provided
+  const parsedExpression = expression || parseSearchExpression(options.keyword);
+
   // 1. Search users by keyword (existing)
-  const usersFromUserSearch = await searchGitHubUsers(options, token);
+  const usersFromUserSearch = await searchGitHubUsers(options, token, parsedExpression);
 
   // 2. Search repos by keyword globally (NEW)
   const { ownerLogins } = await searchRepositoriesByKeyword(
     options.keyword,
     options.limit * 2,
-    token
+    token,
+    parsedExpression
   );
 
   // 3. Find owners not already in user list
@@ -387,7 +448,7 @@ export async function searchAndRankUsers(
 
   // 6. Get matching repos for all users
   const allLogins = allUsers.map((u) => u.login);
-  const reposByUser = await searchUserRepositories(options.keyword, allLogins, token);
+  const reposByUser = await searchUserRepositories(options.keyword, allLogins, token, parsedExpression);
 
   // 7. Attach repos and rank
   const usersWithRepos = allUsers.map((user) => ({
@@ -395,7 +456,7 @@ export async function searchAndRankUsers(
     matchingRepos: reposByUser.get(user.login) || [],
   }));
 
-  const rankedUsers = rankUsers(usersWithRepos, options.keyword);
+  const rankedUsers = rankUsers(usersWithRepos, options.keyword, parsedExpression);
 
   // 8. Apply limit to final results
   return rankedUsers.slice(0, options.limit);

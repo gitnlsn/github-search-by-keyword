@@ -1,3 +1,36 @@
+// Boolean expression AST node types
+export interface KeywordNode {
+  type: 'keyword';
+  value: string;
+}
+
+export interface BinaryOpNode {
+  type: 'binary';
+  operator: 'AND' | 'OR';
+  left: BooleanExpressionNode;
+  right: BooleanExpressionNode;
+}
+
+export interface UnaryOpNode {
+  type: 'unary';
+  operator: 'NOT';
+  operand: BooleanExpressionNode;
+}
+
+export interface GroupNode {
+  type: 'group';
+  expression: BooleanExpressionNode;
+}
+
+export type BooleanExpressionNode = KeywordNode | BinaryOpNode | UnaryOpNode | GroupNode;
+
+export interface ParsedSearchExpression {
+  ast: BooleanExpressionNode;
+  keywords: string[];        // Positive keywords for scoring
+  negatedKeywords: string[]; // NOT keywords for filtering/penalty
+  originalInput: string;     // Original input string
+}
+
 export interface MatchingRepository {
   name: string;
   description: string | null;

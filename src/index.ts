@@ -4,6 +4,7 @@ import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { searchAndRankUsers } from './github.js';
 import { formatOutput } from './formatter.js';
+import { parseSearchExpression, validateExpression } from './parser.js';
 import type { OutputFormat } from './types.js';
 
 const argv = yargs(hideBin(process.argv))
@@ -13,7 +14,7 @@ const argv = yargs(hideBin(process.argv))
     (yargs) => {
       return yargs
         .positional('keyword', {
-          describe: 'Keyword to search for (e.g., elasticsearch)',
+          describe: 'Search expression with optional boolean operators (e.g., "python AND django", "react OR vue", "kubernetes NOT java")',
           type: 'string',
           demandOption: true,
         })
@@ -38,11 +39,32 @@ const argv = yargs(hideBin(process.argv))
     async (args) => {
       const token = process.env.GITHUB_TOKEN;
 
+      // Validate and parse the search expression
+      const validationError = validateExpression(args.keyword);
+      if (validationError) {
+        console.error(`\nError: Invalid search expression: ${validationError}`);
+        console.error('\nValid expression examples:');
+        console.error('  "elasticsearch"           - Simple keyword');
+        console.error('  "python AND django"       - Both keywords required');
+        console.error('  "react OR vue"            - Either keyword');
+        console.error('  "kubernetes NOT java"     - First keyword, excluding second');
+        console.error('  "(frontend OR backend) AND typescript" - Grouped expression');
+        process.exit(1);
+      }
+
+      const expression = parseSearchExpression(args.keyword);
+
       console.log('\n🔍 Search Parameters:');
-      console.log(`   Keyword:  ${args.keyword}`);
-      console.log(`   Location: ${args.location ?? 'Any'}`);
-      console.log(`   Limit:    ${args.limit}`);
-      console.log(`   Format:   ${args.format}\n`);
+      console.log(`   Expression: ${args.keyword}`);
+      if (expression.keywords.length > 0) {
+        console.log(`   Keywords:   ${expression.keywords.join(', ')}`);
+      }
+      if (expression.negatedKeywords.length > 0) {
+        console.log(`   Excluded:   ${expression.negatedKeywords.join(', ')}`);
+      }
+      console.log(`   Location:   ${args.location ?? 'Any'}`);
+      console.log(`   Limit:      ${args.limit}`);
+      console.log(`   Format:     ${args.format}\n`);
 
       if (!token) {
         console.error('Error: GITHUB_TOKEN environment variable is required.');
@@ -58,7 +80,8 @@ const argv = yargs(hideBin(process.argv))
             location: args.location,
             limit: args.limit,
           },
-          token
+          token,
+          expression
         );
 
         const output = formatOutput(users, args.format);
