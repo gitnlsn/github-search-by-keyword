@@ -21,6 +21,7 @@ const argv = yargs(hideBin(process.argv))
           alias: 'l',
           describe: 'Filter by location',
           type: 'string',
+          default: "Brazil",
         })
         .option('limit', {
           alias: 'n',

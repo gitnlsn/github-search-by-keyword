@@ -375,7 +375,15 @@ export async function searchAndRankUsers(
   const usersFromRepos = await fetchUsersByLogins(newOwnerLogins, token);
 
   // 5. Merge all users
-  const allUsers = [...usersFromUserSearch, ...usersFromRepos];
+  let allUsers = [...usersFromUserSearch, ...usersFromRepos];
+
+  // 5.5 Filter by location if specified
+  if (options.location) {
+    const locationLower = options.location.toLowerCase();
+    allUsers = allUsers.filter(
+      (user) => user.location?.toLowerCase().includes(locationLower)
+    );
+  }
 
   // 6. Get matching repos for all users
   const allLogins = allUsers.map((u) => u.login);
