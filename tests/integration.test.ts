@@ -170,3 +170,81 @@ describeIf('Integration: Error Handling', () => {
     expect(output).toBe('No users found.');
   });
 });
+
+describeIf('Integration: searchGitHubUsers with well-known users', () => {
+  it('finds torvalds when searching by username', async () => {
+    const users = await searchGitHubUsers(
+      { keyword: 'torvalds', limit: 10 },
+      GITHUB_TOKEN!
+    );
+
+    expect(users.length).toBeGreaterThan(0);
+
+    const torvalds = users.find(u => u.login === 'torvalds');
+    expect(torvalds).toBeDefined();
+    expect(torvalds!.url).toBe('https://github.com/torvalds');
+  });
+
+  it('returns correct user data structure for well-known user', async () => {
+    const users = await searchGitHubUsers(
+      { keyword: 'torvalds', limit: 10 },
+      GITHUB_TOKEN!
+    );
+
+    const torvalds = users.find(u => u.login === 'torvalds');
+    expect(torvalds).toBeDefined();
+    expect(torvalds!.login).toBe('torvalds');
+    expect(torvalds!.url).toBe('https://github.com/torvalds');
+    expect(typeof torvalds!.followers).toBe('number');
+    expect(typeof torvalds!.repositories).toBe('number');
+    expect(torvalds!.followers).toBeGreaterThan(100000); // torvalds has 200k+ followers
+  });
+});
+
+describeIf('Integration: searchAndRankUsers with well-known users', () => {
+  it('finds torvalds when searching by username', async () => {
+    const results = await searchAndRankUsers(
+      { keyword: 'torvalds', limit: 10 },
+      GITHUB_TOKEN!
+    );
+
+    expect(results.length).toBeGreaterThan(0);
+
+    const torvalds = results.find(u => u.login === 'torvalds');
+    expect(torvalds).toBeDefined();
+    expect(torvalds!.url).toBe('https://github.com/torvalds');
+  });
+
+  it('returns correct ranked user data structure for well-known user', async () => {
+    const results = await searchAndRankUsers(
+      { keyword: 'torvalds', limit: 10 },
+      GITHUB_TOKEN!
+    );
+
+    const torvalds = results.find(u => u.login === 'torvalds');
+    expect(torvalds).toBeDefined();
+    expect(torvalds!.login).toBe('torvalds');
+    expect(torvalds!.url).toBe('https://github.com/torvalds');
+    expect(typeof torvalds!.followers).toBe('number');
+    expect(typeof torvalds!.repositories).toBe('number');
+    expect(torvalds!.followers).toBeGreaterThan(100000); // torvalds has 200k+ followers
+
+    // Verify ranking-specific properties
+    expect(typeof torvalds!.score).toBe('number');
+    expect(torvalds!.score).toBeGreaterThan(0);
+    expect(Array.isArray(torvalds!.matchingRepos)).toBe(true);
+  });
+
+  it('ranks torvalds with a positive score', async () => {
+    const results = await searchAndRankUsers(
+      { keyword: 'torvalds', limit: 10 },
+      GITHUB_TOKEN!
+    );
+
+    const torvalds = results.find(u => u.login === 'torvalds');
+    expect(torvalds).toBeDefined();
+
+    // torvalds should have a positive score
+    expect(torvalds!.score).toBeGreaterThan(0);
+  });
+});

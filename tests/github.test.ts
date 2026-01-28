@@ -13,9 +13,7 @@ describe('buildSearchQuery', () => {
   it('builds basic query with keyword', () => {
     const query = buildSearchQuery({ keyword: 'elasticsearch', limit: 20 });
     expect(query).toContain('elasticsearch');
-    expect(query).toContain('in:bio');
-    expect(query).toContain('in:name');
-    expect(query).toContain('in:readme');
+    expect(query).toContain('in:bio,name,readme');
   });
 
   it('includes location filter when provided', () => {

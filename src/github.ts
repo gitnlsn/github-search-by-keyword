@@ -79,10 +79,10 @@ function buildFetchUsersQuery(logins: string[]): string {
 }
 
 export function buildSearchQuery(options: SearchOptions): string {
-  const parts: string[] = [options.keyword];
+  const parts: string[] = [];
 
-  // Add search qualifiers to find keyword in bio, name, readme
-  parts.push(`${options.keyword} in:bio in:name in:readme`);
+  // Add search qualifiers to find keyword in bio OR name OR readme (comma = OR in GitHub search)
+  parts.push(`${options.keyword} in:bio,name,readme`);
 
   if (options.location) {
     parts.push(`location:"${options.location}"`);
